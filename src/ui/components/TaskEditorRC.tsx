@@ -1,6 +1,10 @@
 import { openReminderPicker } from "../modals/reminder_picker/ReminderPicker.js";
 import { remindersForEditing } from "../../services/reminders/ReminderValues.js";
-import { canOverrideInstanceProperty, universalDateKey } from "../../core/managers/Recurrence/Instances.js";
+import { canOverrideInstanceProperty, readModifiedInstances, universalDateKey, type OccurrenceOutcome } from "../../core/managers/Recurrence/Instances.js";
+import { TaskEditorCompletions } from "./TaskEditorCompletions.js";
+import type { OccurrenceAction } from "../../core/managers/Recurrence/TaskNoteRecurrence.js";
+import { extractFrontmatterFromContent } from "../../utils/task_note/FrontmatterOperations.js";
+import { TaskDependencyMap } from "../task_board_views/MapView/TaskDependencyMap.js";
 import { TaskEditorFocus } from "./TaskEditorFocus.js";
 import { defaultDuration, getDurationDate, validDuration, withTimeEstimate } from "../../utils/TimeEstimate.js";
 // /src/components/TaskEditorRC.tsx
@@ -8,7 +12,7 @@ import { defaultDuration, getDurationDate, validDuration, withTimeEstimate } fro
 
 import { Component, Keymap, Notice, Platform, TFile, UserEvent, debounce, normalizePath } from "obsidian";
 import { FaTimes, FaTrash } from 'react-icons/fa';
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Sortable from "sortablejs";
 import { ChevronDown, ChevronRight, FileInput, Network, PanelRightOpenIcon, Plus, RefreshCw } from "lucide-react";
 import { ViewUpdate } from "@codemirror/view";
@@ -302,6 +306,16 @@ export const TaskEditorRC: React.FC<{
 	};
 
 	const [formattedTaskContent, setFormattedTaskContent] = useState<string>(isTaskNote ? noteContent : getFormattedTaskContentSync(task));
+	const [occurrenceMarks, setOccurrenceMarks] = useState(new Map<string, Extract<OccurrenceAction, { type: "mark" }>>());
+	const instanceHistory = useMemo(() => isTaskNote && !instance
+		? readModifiedInstances(extractFrontmatterFromContent(plugin, formattedTaskContent))
+		: new Map(), [plugin, formattedTaskContent, instance, isTaskNote]);
+	const markOccurrence = (day: string, outcome: OccurrenceOutcome) => {
+		const at = new Date();
+		setOccurrenceMarks(previous => new Map(previous).set(day, { type: "mark", outcome, at }));
+		setIsEdited(true);
+	};
+
 	const frontmatterContentRef = useRef<string>('');
 	const [newFilePath, setNewFilePath] = useState<string>(filePath);
 	const [quickAddPluginChoice, setQuickAddPluginChoice] = useState<string>(globalSettings.quickAddPluginDefaultChoice || '');
@@ -800,6 +814,7 @@ export const TaskEditorRC: React.FC<{
 
 		const newFormattedNoteContent = formatTaskNoteContent(plugin, taskNoteItem, formattedTaskContent, {
 			previousTask: taskExists ? task : undefined,
+			occurrenceActions: occurrenceMarks,
 		});
 
 		// Call onSave with the task note item
@@ -860,39 +875,7 @@ export const TaskEditorRC: React.FC<{
 		}
 	}, [plugin.app]);
 
-	const handleOpenTaskInMapView = async () => {
-		// if (!globalSettings.experimentalFeatures) {
-		// 	new Notice(t("enable-experimental-features-message"));
-		// 	return;
-		// }
-
-		await plugin.vaultScanner.applyIdToTaskItem(task).then((newId) => {
-			plugin.settings.data.lastViewHistory.taskId = newId ? String(newId) : (task[DEFAULT_TASK_CACHE_KEYS.LegacyID] ? task[DEFAULT_TASK_CACHE_KEYS.LegacyID] : String(globalSettings.uniqueIdCounter));
-
-			// console.log("Preparing to open task in kanban view. Current file path:", newFilePath, "\nTask ID:", task.id, "\nLegacy ID:", task.legacyId, "\nnewId:", newId);
-
-			plugin.realTimeScanner.processAllUpdatedFiles(filePath).then(() => {
-				onClose();
-				window.setTimeout(() => {
-					eventEmitter.emit("SWITCH_VIEW", 'first-map');
-				}, 1000)
-			}).catch((error) => {
-				bugReporterManagerInsatance.addToLogs(
-					217,
-					String(error),
-					"TaskEditorRC.tss/handleOpenTaskInMapView",
-				);
-			});
-		});
-
-		// const file = plugin.app.vault.getAbstractFileByPath(newFilePath);
-		// if (file && file instanceof TFile) {
-		// 	plugin.app.workspace.openLinkText('', newFilePath, 'map');
-		// } else {
-		// 	new Notice(t("file-not-found"));
-		// }
-		// onClose();
-	};
+	const [showDependencyMap, setShowDependencyMap] = useState(false);
 
 	const [isCtrlPressed, setIsCtrlPressed] = useState(false);
 	useEffect(() => {
@@ -1994,13 +1977,6 @@ export const TaskEditorRC: React.FC<{
 									<div onClick={() => handleTabSwitch('liveEditor')} className={`EditTaskModalTabHeaderBtn${activeTab === 'liveEditor' ? '-active' : ''}`}>{t("liveEditor")}</div>
 									<div onClick={() => handleTabSwitch('rawEditor')} className={`EditTaskModalTabHeaderBtn${activeTab === 'rawEditor' ? '-active' : ''}`}>{t("rawEditor")}</div>
 								</div>
-								{/* <div className="EditTaskModalTabHeaderRightBtnSec">
-									{taskExists && (
-										<div className="EditTaskModalTabHeaderOpenMapBtn" onClick={handleOpenTaskInMapView} aria-placeholder={t("open-in-dependency-map-view")}>
-											<Network height={17} />
-										</div>
-									)}
-								</div> */}
 							</div>
 							<div className="EditTaskModalHomePreviewHeader">
 								<div className="EditTaskModalHomePreviewHeaderFilenameLabel">
@@ -2027,7 +2003,9 @@ export const TaskEditorRC: React.FC<{
 								{taskExists && (
 									<div className="EditTaskModalHomePreviewHeaderBtnSec">
 										<button className="EditTaskModalTabHeaderOpenMapBtn"
-											onClick={() => { void handleOpenTaskInMapView(); }}
+											type="button"
+											onClick={() => setShowDependencyMap(previous => !previous)}
+											aria-expanded={showDependencyMap}
 											aria-label={t("open-in-dependency-map-view")}>
 											<Network height={17} />
 										</button>
@@ -2074,6 +2052,16 @@ export const TaskEditorRC: React.FC<{
 									style={{ display: activeTab === 'rawEditor' ? 'block' : 'none', width: '100%' }}
 								/>
 							</div>
+
+							{isTaskNote && !instance && modifiedTask.recurrence && (
+								<TaskEditorCompletions settings={globalSettings} instances={instanceHistory}
+									pending={occurrenceMarks} onMark={markOccurrence} />
+							)}
+							{showDependencyMap && !blockedByTasksLoading && !blockingTasksLoading && (
+								<TaskDependencyMap plugin={plugin} parentComponent={dependencyCardsParentComponent} task={task}
+									blockedBy={blockedByTaskItems} blocking={blockingTasks}
+									onRemoveBlockedBy={handleRemoveBlockedByTask} onRemoveBlocking={handleRemoveBlockingTask} />
+							)}
 
 							{/* Blocking and blocked by task relations */}
 							<div className="EditTaskModalDependencySections">

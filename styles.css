@@ -13924,3 +13924,59 @@ button.taskBoardCalendarSlotAction {
 .task-board-reminder-modal .tb-reminder-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .task-board-reminder-modal .tb-reminder-timing input { width: 70px; }
 .task-board-reminder-modal .tb-reminder-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
+.tb-editor-completions {
+	max-width: 22rem;
+	margin-block: var(--size-4-3);
+}
+
+.tb-editor-completions summary {
+	cursor: pointer;
+	font-weight: var(--font-semibold);
+}
+
+.tb-editor-completions-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-block: var(--size-4-2);
+}
+
+.tb-editor-completions-grid {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	gap: var(--size-2-2);
+	text-align: center;
+}
+
+.tb-editor-completions-weekday {
+	font-size: var(--font-smallest);
+	color: var(--text-muted);
+}
+
+.tb-editor-completions-grid .tb-editor-completions-day {
+	padding: 0;
+	box-shadow: none;
+	background: var(--background-secondary);
+}
+
+.tb-editor-completions-grid .tb-editor-completions-day:hover {
+	filter: brightness(1.15);
+}
+
+.tb-editor-completions-grid .tb-editor-completions-day[aria-current="date"] {
+	box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+
+.tb-editor-completions-grid .tb-editor-completions-day[data-outcome] {
+	background: color-mix(in srgb, var(--tb-outcome-color) 35%, var(--background-primary));
+}
+
+.tb-editor-completions-day[data-outcome="completed"] { --tb-outcome-color: var(--color-green); }
+.tb-editor-completions-day[data-outcome="skipped"] { --tb-outcome-color: var(--text-muted); }
+.tb-editor-completions-day[data-outcome="cancelled"] { --tb-outcome-color: var(--color-red); }
+
+.tb-task-dependency-map {
+	height: 25rem;
+	margin-block: var(--size-4-3);
+}

@@ -56,9 +56,21 @@ Join the forum top to share your thoughts, ideas or requests and hear from other
 Enjoy !
 
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:86b4cac6dd18d78cc8f8fb7de6e35e9384908f6021bfc2425c878d1a6479105d -->
+
 ## Features
 
+### Recurring task history and dependencies
+
+In the Task Editor, choose **Edit all instances** for a recurring task note and expand **Completions**. Select a date to mark it completed (green), skipped (gray), or cancelled (red). Select **Save** to write the outcome to the task note.
+
+Use the network button in the Task Editor to see the tasks that block the current task and the tasks it blocks. Drag the cards to rearrange them for the current session. To break a dependency, select the link and choose **Delete dependency**. If you remove a task that blocks the current task, select **Save** to apply that change to the current task.
+
 ### Task Formats
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 This plugin can scan all kinds of task formats which are supported by the [Tasks plugin](https://github.com/obsidian-tasks-group/obsidian-tasks). Whether the tasks are multi-level indented tasks, tasks from callouts and tasks with checkboxes starting with the patterns `- [ ]`, `+ [ ]`, `* [ ]` or `> [ ]` will be scanned.
 

@@ -349,7 +349,7 @@ export function formatTaskNoteContent(
 	plugin: TaskBoard,
 	updatedTask: taskItem,
 	oldNoteContent: string,
-	save?: { previousTask?: taskItem },
+	save?: { previousTask?: taskItem; occurrenceActions?: ReadonlyMap<string, OccurrenceAction> },
 ): {
 	task: taskItem;
 	newContent: string;
@@ -370,6 +370,11 @@ export function formatTaskNoteContent(
 			);
 			if (!adjusted) throw new Error("This occurrence has already been completed.");
 			updatedTask = adjusted;
+			if (updatedTask.recurrence) {
+				for (const [day, action] of save.occurrenceActions ?? []) {
+					updatedTask = applyOccurrenceAction(plugin.settings.data, existingFrontmatter, updatedTask, day, action);
+				}
+			}
 		}
 		writeRecurrenceAnchor(existingFrontmatter, updatedTask);
 

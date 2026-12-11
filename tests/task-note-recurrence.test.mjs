@@ -16,7 +16,7 @@ const result = await build({
     export { sanitizeTaskProperty } from "./src/utils/task_line/TaskContentFormatter.ts";
     export * from "./src/core/managers/Recurrence/TaskNoteRecurrence.ts";
     export { extractTaskPropertiesOfSingleFormat } from "./src/utils/task_line/PropertiesParsing.ts";
-    export { extractTaskNoteProperties, updateFrontmatterInMarkdownFile, saveTaskInstance, changeTaskInstanceOutcome, activeTaskInstance, projectTaskInstance } from "./src/utils/task_note/TaskNoteUtils.ts";
+    export { extractTaskNoteProperties, updateFrontmatterInMarkdownFile, saveTaskInstance, changeTaskInstanceOutcome, activeTaskInstance, projectTaskInstance, formatTaskNoteContent } from "./src/utils/task_note/TaskNoteUtils.ts";
   ` },
   bundle: true, platform: "node", format: "esm", write: false,
   plugins: [{ name: "obsidian-note-stubs", setup(builder) {
@@ -29,14 +29,14 @@ const result = await build({
       export const TFile = class {};
       export const Platform = {};
       export const parseYaml = JSON.parse;
-      export const stringifyYaml = JSON.stringify;
+      export const stringifyYaml = value => JSON.stringify(value) + String.fromCharCode(10);
       export const normalizePath = (path) => path;
       export const bugReporterManagerInsatance = { addToLogs() {}, showNotice() {} };
     ` }));
   } }],
 });
 const { initialOccurrence, completeOccurrence, applyTaskNoteRecurrence, readRecurrenceAnchor, writeRecurrenceAnchor,
-  extractTaskPropertiesOfSingleFormat, extractTaskNoteProperties, updateFrontmatterInMarkdownFile, saveTaskInstance, changeTaskInstanceOutcome, activeTaskInstance, projectTaskInstance, assignedTimeByDay,
+  extractTaskPropertiesOfSingleFormat, extractTaskNoteProperties, updateFrontmatterInMarkdownFile, saveTaskInstance, changeTaskInstanceOutcome, activeTaskInstance, projectTaskInstance, formatTaskNoteContent, assignedTimeByDay,
   calendarDurationFields, withTimeEstimate, sanitizeTaskProperty, DEFAULT_TASK_CACHE_KEYS, DEFAULT_SETTINGS,
   addTaskDependency, removeTaskDependency, TFile, migrateLegacyPropertySettings, resolveGanttDateProperties, resolveGanttTaskRange, projectGanttTask, readGanttDay, writeGanttDay } =
   await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`);
@@ -523,4 +523,45 @@ test("task-note reminder arrays survive frontmatter extraction and updates", asy
   await updateFrontmatterInMarkdownFile(plugin, { ...extracted, filePath: file.path, title: "Reminder", status: " ", tags: [], taskLocation: { startLine: 1 } });
   assert.deepEqual(frontmatter[reminder.id], reminders);
   assert.equal(frontmatter.unrelated, "keep");
+});
+
+test("saving a task editor calendar update merges outcomes by instance and keeps the note body", () => {
+  const plugin = { settings: structuredClone(DEFAULT_SETTINGS) };
+  const settings = plugin.settings.data;
+  settings.universalDate = "scheduledDate";
+  settings.customStatuses = [
+    { name: "Todo", symbol: " ", type: "TODO" },
+    { name: "Completed", symbol: "x", type: "DONE" },
+    { name: "Cancelled", symbol: "-", type: "CANCELLED" },
+  ];
+  const recurrence = "DTSTART:20261201;FREQ=DAILY";
+  const original = {
+    title: "My recurring task", scheduledDate: "2026-12-05", recurrence, status: "Todo",
+    modifiedInstances: [
+      { instance: "2026-12-01", title: "Keep override", skippedDate: "2026-12-02T12:00:00.000Z" },
+      { instance: "2026-12-04", completedDate: "2026-12-04T12:00:00.000Z" },
+    ],
+  };
+  const task = extractTaskNoteProperties(original, plugin.settings);
+  const at = new Date("2026-12-09T10:09:38.327Z");
+  const args = { previousTask: task, occurrenceActions: new Map([
+    ["2026-12-01", { type: "mark", outcome: "completed", at }],
+    ["2026-12-02", { type: "mark", outcome: "skipped", at }],
+    ["2026-12-05", { type: "mark", outcome: "cancelled", at }],
+  ]) };
+  const result = formatTaskNoteContent(plugin, task, `---
+${JSON.stringify(original)}
+---
+Edited body
+`, args);
+  const saved = JSON.parse(result.newFrontmatter);
+  assert.deepEqual(saved.modifiedInstances, [
+    { instance: "2026-12-01", title: "Keep override", status: "Completed", completedDate: at.toISOString() },
+    { instance: "2026-12-02", skippedDate: at.toISOString() },
+    original.modifiedInstances[1],
+    { instance: "2026-12-05", status: "Cancelled", cancelledDate: at.toISOString() },
+  ]);
+  assert.equal(saved.scheduledDate, "2026-12-06");
+  assert.equal(saved.status, "Todo");
+  assert.ok(result.newContent.endsWith("---\nEdited body\n"));
 });

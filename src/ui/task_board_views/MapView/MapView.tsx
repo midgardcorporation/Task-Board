@@ -10,7 +10,6 @@ import {
 	Node,
 	Edge,
 	Connection,
-	MarkerType,
 	BackgroundVariant,
 	SelectionMode,
 	ControlButton,
@@ -24,13 +23,12 @@ import ResizableNodeSelected from './ResizableNodeSelected.js';
 import { TasksImporterPanel } from './TasksImporterPanel.js';
 import TaskBoard from '../../../../main.js';
 import { Board, TaskBoardViewType, nodeDataType, viewPortType, nodePositionData } from '../../../interfaces/BoardConfigs.js';
-import { mapViewBackgrounVariantTypes, viewTypeNames, mapViewArrowDirection, mapViewScrollAction } from '../../../interfaces/Enums.js';
+import { mapViewBackgrounVariantTypes, viewTypeNames, mapViewScrollAction } from '../../../interfaces/Enums.js';
 import { taskJsonMerged, taskItem } from '../../../interfaces/TaskItem.js';
 import { bugReporterManagerInsatance } from '../../../core/managers/BugReporter.js';
 import { eventEmitter } from '../../../services/EventEmitter.js';
-import { isTaskCompleted } from '../../../utils/CheckBoxUtils.js';
 import { addTaskDependency, removeTaskDependency } from '../../../utils/TaskDependencies.js';
-import { isTaskNotePresentInTags } from '../../../utils/task_note/TaskNoteUtils.js';
+import { makeDependencyEdge, showDependencyEdgeMenu, taskDependencyId } from './DependencyEdges.js';
 import TaskCardParent from '../../components/task_card/TaskCardParent.js';
 import { DEFAULT_TASK_CACHE_KEYS } from "../../../interfaces/Enums.js";
 
@@ -57,7 +55,6 @@ const MapView: React.FC<MapViewProps> = ({
 }) => {
 	plugin.settings.data.lastViewHistory.taskId = ""; // Clear the taskId after focusing once
 	const mapViewSettings = plugin.settings.data.mapView;
-	const taskNoteIdentifierTag = plugin.settings.data.taskNoteIdentifierTag;
 	const tagColors = plugin.settings.data.tagColors;
 	const userBackgroundVariant: BackgroundVariant | undefined = (() => {
 		switch (mapViewSettings.background) {
@@ -480,74 +477,11 @@ const MapView: React.FC<MapViewProps> = ({
 	// Calculate edges from blockedByTasks property
 	// TODO : Might be efficient to make use of the addEdge api of reactflow.
 	function getEdgesFromTasks(): Edge[] {
-		// console.log("getEdgesFromTasks : How many times is this running and when...");
-		const tasks: taskItem[] = allTasksFlattened;
-		const edges: Edge[] = [];
-		const idToTask = new Map<string, taskItem>();
-		tasks.forEach(task => {
-			const id = task[DEFAULT_TASK_CACHE_KEYS.LegacyID] ? task[DEFAULT_TASK_CACHE_KEYS.LegacyID] : String(task[DEFAULT_TASK_CACHE_KEYS.ID]);
-			idToTask.set(id, task);
-		});
-
-		// Calculate marker size based on zoom level (inverse scaling to keep visual size consistent)
-		// const baseMarkerSize = 40;
-		// const zoomLevel = Number.isFinite(viewport.zoom) && viewport.zoom > 0 ? viewport.zoom : 1.5;
-		// const scaledMarkerSize = baseMarkerSize / (zoomLevel > 1.2 ? 1 : (zoomLevel < 0.7 ? 1 : zoomLevel));
-		// const safeMarkerSize = Number.isFinite(scaledMarkerSize) ? scaledMarkerSize : baseMarkerSize;
-
-		// const minZ = 0.5;
-		// const maxZ = 2;
-		// const cssMin = 1.2; // value when zoom is maxZ
-		// const cssMax = 1.5;   // value when zoom is minZ
-
-		// const vpForBoard = viewport || { x: 10, y: 10, zoom: 1.5 };
-		// const zoom = Number.isFinite(vpForBoard?.zoom) ? vpForBoard.zoom : 1.5;
-		// const clamped = Math.max(0.5, Math.min(2, zoom));
-		// const ratio = (clamped - 0.5) / (2 - 0.5); // 0..1
-		// const mapped = 1.5 - ratio * (1.5 - 1.2);
-		// // Keep a compact string value suitable for CSS variable
-		// const safeMarkerSize: number = Number.isFinite(mapped) ? 15 * mapped : 15;
-
-		tasks.forEach(task => {
-			const sourceId = task[DEFAULT_TASK_CACHE_KEYS.LegacyID] ? task[DEFAULT_TASK_CACHE_KEYS.LegacyID] : String(task[DEFAULT_TASK_CACHE_KEYS.ID]);
-			if (Array.isArray(task[DEFAULT_TASK_CACHE_KEYS.BlockedByTasks])) {
-				task[DEFAULT_TASK_CACHE_KEYS.BlockedByTasks].forEach(depId => {
-					if (idToTask.has(depId)) {
-						const blockedByTask = idToTask.get(depId);
-						if (blockedByTask) {
-							const isBlockedByTaskCompleted = isTaskNotePresentInTags(taskNoteIdentifierTag, blockedByTask[DEFAULT_TASK_CACHE_KEYS.Tags] ?? []) ?
-								isTaskCompleted(blockedByTask[DEFAULT_TASK_CACHE_KEYS.Status], true, plugin.settings)
-								: isTaskCompleted(blockedByTask[DEFAULT_TASK_CACHE_KEYS.Title], false, plugin.settings);
-							edges.push({
-								id: `${sourceId}->${depId}`,
-								source: depId,
-								target: sourceId,
-								type: mapViewSettings.edgeType,
-								animated: isBlockedByTaskCompleted ? false : mapViewSettings.animatedEdges,
-								style: {
-									opacity: isBlockedByTaskCompleted ? '50%' : "100%",
-								},
-								markerStart: {
-									type: MarkerType.ArrowClosed, // required property
-									// optional properties
-									// color: 'var(--text-normal)',
-									height: mapViewSettings.arrowDirection !== mapViewArrowDirection.childToParent ? undefined : 0,
-									width: mapViewSettings.arrowDirection !== mapViewArrowDirection.childToParent ? undefined : 0,
-								},
-								markerEnd: {
-									type: MarkerType.ArrowClosed, // required property
-									// optional properties
-									// color: 'var(--text-normal)',
-									height: mapViewSettings.arrowDirection !== mapViewArrowDirection.parentToChild ? undefined : 0,
-									width: mapViewSettings.arrowDirection !== mapViewArrowDirection.parentToChild ? undefined : 0,
-								},
-							});
-						}
-					}
-				});
-			}
-		});
-		return edges;
+		const idToTask = new Map(allTasksFlattened.map(task => [taskDependencyId(task), task]));
+		return allTasksFlattened.flatMap(target => (Array.isArray(target[DEFAULT_TASK_CACHE_KEYS.BlockedByTasks]) ? target[DEFAULT_TASK_CACHE_KEYS.BlockedByTasks] : []).flatMap(source => {
+			const blocker = idToTask.get(source);
+			return blocker ? [makeDependencyEdge(plugin, blocker, source, taskDependencyId(target))] : [];
+		}));
 	}
 	const edges = useMemo(() => getEdgesFromTasks(), [allTasksFlattened]);
 
@@ -806,11 +740,8 @@ const MapView: React.FC<MapViewProps> = ({
 	// 	node.selected = false;
 	// }
 
-	const deleteEdge = async (event: ReactMouseEvent, edge: Edge) => {
-		// Edge id format: `${targetId}->${sourceId}`
-		const [targetId, sourceId] = edge.id.split('->');
-		const allTasks = allTasksFlattened;
-		const targetTask = allTasks.find(t => (t[DEFAULT_TASK_CACHE_KEYS.LegacyID] ? t[DEFAULT_TASK_CACHE_KEYS.LegacyID] : String(t[DEFAULT_TASK_CACHE_KEYS.ID])) === targetId);
+	const deleteEdge = async ({ source: sourceId, target: targetId }: Edge) => {
+		const targetTask = allTasksFlattened.find(task => taskDependencyId(task) === targetId);
 		if (!targetTask) {
 			bugReporterManagerInsatance.showNotice(18, "The blocked task was not found in the cache. Maybe the ID didnt match or the task itself was not present in the file. Or the file has been moved to a different location.", `Blocked task ID : ${targetId}\nBlocked by task ID : ${sourceId}`, "MapView.tsx/handleEdgeClick");
 			return;
@@ -827,38 +758,9 @@ const MapView: React.FC<MapViewProps> = ({
 		setIsImporterPanelVisible(prev => !prev);
 	}, []);
 
-	const handleEdgeClick = useCallback((event: ReactMouseEvent, edge: Edge) => {
-		// Show Obsidian menu for the selected edge
-		const menu = new Menu();
-		menu.addItem((item) => {
-			item.setTitle(t("delete-dependency"));
-			item.setIcon("trash");
-			item.onClick(() => {
-				void deleteEdge(event, edge);
-			});
-		});
-
-		menu.addItem((item) => {
-			item.setTitle(t("toggle-animation"));
-			item.setIcon("sparkles");
-			item.onClick(() => {
-				// console.log("Will be implemented in future...");
-			});
-			item.setDisabled(true);
-		});
-
-		menu.addItem((item) => {
-			item.setTitle(t("change-color"));
-			item.setIcon("palette");
-			item.onClick(() => {
-				// console.log("Will be implemented in future...");
-			});
-			item.setDisabled(true);
-		});
-
-		menu.showAtMouseEvent(event instanceof MouseEvent ? event : event.nativeEvent);
-	}, [allTasksFlattened, taskNoteIdentifierTag, plugin]);
-
+	const handleEdgeClick = (event: ReactMouseEvent, edge: Edge) => {
+		showDependencyEdgeMenu(event, () => { void deleteEdge(edge); });
+	};
 
 	// -------------------------------------------------------------
 	//            ALL RENDERING CODE
@@ -948,7 +850,7 @@ const MapView: React.FC<MapViewProps> = ({
 							edges={edges}
 							nodeTypes={nodeTypes}
 							onEdgeClick={handleEdgeClick}
-							onEdgeContextMenu={() => void deleteEdge}
+							onEdgeContextMenu={handleEdgeClick}
 							onNodesChange={onNodesChange}
 							onNodeDragStop={(event, node, nodes) => {
 								handlenodePositionChange(nodes);
